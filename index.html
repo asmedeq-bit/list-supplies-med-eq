@@ -443,6 +443,18 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
 .bkp-box.warn{background:rgba(245,158,11,.15);color:#b45309}
 .bkp-box.err{background:rgba(220,38,38,.12);color:#dc2626}
 .bkp-box.ok{background:rgba(16,185,129,.13);color:#047857}
+/* ── IMPX: นำเข้าข้อมูลจาก EXE ── */
+.impx-meta{font-size:12px;color:var(--text-muted);line-height:1.6;margin-bottom:10px}
+.impx-tbl{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 10px}
+.impx-tbl th,.impx-tbl td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:right}
+.impx-tbl th:first-child,.impx-tbl td:first-child{text-align:left}
+.impx-tbl th{font-size:11px;color:var(--text-muted);font-weight:600}
+.impx-list{max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin:6px 0 10px;font-size:12.5px;line-height:1.7}
+.impx-list label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.impx-list .blk{opacity:.55;cursor:not-allowed}
+.impx-sum{font-size:12.5px;margin:8px 0;font-weight:600}
+.impx-bar{height:8px;border-radius:5px;background:var(--border);overflow:hidden;margin:8px 0}
+.impx-bar>div{height:100%;background:var(--primary);width:0;transition:width .15s}
 /* ── MOBILE: หน้าจอแคบ (มือถือ) — เมนูซ้ายเป็นลิ้นชักเปิดด้วยปุ่ม ☰ · จอคอมไม่เปลี่ยน ── */
 .btn-menu{display:none;width:38px;height:38px;border-radius:9px;border:1.5px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
 #sidebar-backdrop{display:none}
@@ -542,6 +554,8 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
       <button class="btn-theme-sidebar" onclick="openUserManual()"><i class="fas fa-book"></i> <span>คู่มือการใช้งาน</span></button>
       <button class="btn-theme-sidebar" onclick="bkpOpen()" title="ดาวน์โหลดข้อมูลทั้งหมดเป็นไฟล์เดียว — ใช้นำเข้าในโปรแกรม EXE"><i class="fas fa-database"></i> <span>สำรองข้อมูล</span><span id="bkp-dot" class="bkp-dot"></span></button><!-- BKP -->
       <div id="bkp-hint" class="bkp-hint"></div>
+      <button class="btn-theme-sidebar" onclick="impxOpen()" title="นำข้อมูลที่เพิ่ม/แก้/ลบในโปรแกรม EXE กลับขึ้นระบบออนไลน์"><i class="fas fa-file-import"></i> <span>นำเข้าจาก EXE</span></button><!-- IMPX -->
+      <input type="file" id="impx-file" accept=".json,application/json" style="display:none" onchange="impxPick(this)">
       <button class="btn-logout" onclick="doLogout()"><i class="fas fa-sign-out-alt"></i> ออกจากระบบ</button>
     </div>
   </nav>
@@ -957,6 +971,18 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
       </button>
     </div>
     <div class="modal-footer"><button class="btn btn-ghost" onclick="trkPdfClose()">ยกเลิก</button></div>
+  </div>
+</div>
+
+<!-- IMPX: นำเข้าข้อมูลที่แก้ในโปรแกรม EXE (อยู่ก่อนหน้าต่างสำรองข้อมูลและ PIN เพื่อให้สองหน้าต่างนั้นซ้อนอยู่ด้านบน) -->
+<div class="modal-overlay" id="impx-overlay">
+  <div class="modal" style="max-width:680px">
+    <div class="modal-header">
+      <h2><i class="fas fa-file-import" style="color:var(--primary)"></i> นำเข้าข้อมูลจาก EXE</h2>
+      <button class="modal-close" onclick="impxClose()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body" id="impx-body"></div>
+    <div class="modal-footer" id="impx-foot"></div>
   </div>
 </div>
 
@@ -3788,7 +3814,7 @@ function clearSearch(){ document.getElementById('search-input').value=''; docume
 
 // ─── BKP: สำรองข้อมูลทั้งหมดเป็นไฟล์เดียว (ใช้นำเข้าในโปรแกรม EXE) ───
 // อ่านอย่างเดียว ไม่เขียนอะไรกลับฐานข้อมูล · ไม่รวม app_secrets (เก็บ PIN) / keepalive_log / ตารางสำรองเก่า
-const APP_VERSION = '2026.11.07-1';
+const APP_VERSION = '2026.11.07-2';
 const BKP = { running:false, steps:[], key:'sup_last_backup', warnDays:30, page:1000,
   tables:['categories','items','asset_tracking','asset_tracking_file','asset_tracking_log'] };
 
@@ -3799,6 +3825,7 @@ function bkpHint(){
   const h = document.getElementById('bkp-hint'), dot = document.getElementById('bkp-dot'), ver = document.getElementById('app-version');
   if(ver) ver.textContent = 'เวอร์ชัน ' + APP_VERSION;
   if(!h) return;
+  if(window.__OFFLINE_EXE__){ h.textContent = 'EXE สำรองอัตโนมัติวันละไฟล์ (โฟลเดอร์ data)'; h.style.color = ''; if(dot) dot.style.display = 'none'; return; }
   const last = bkpLast(); let txt, warn = false;
   if(!last){ txt = 'ยังไม่เคยสำรองในเบราว์เซอร์นี้'; warn = true; }
   else {
@@ -3868,6 +3895,7 @@ async function bkpRun(){
   try {
     const out = { format:'supplies-backup', format_version:1, app_version:APP_VERSION, created_at:new Date().toISOString(),
                   counts:{}, tables:{}, files:{}, files_missing:[] };
+    if(window.__OFFLINE_EXE__){ out.source = 'offline-exe'; out.offline_changes = await window.__offlineChanges(); }
     for(const t of BKP.tables){
       const st = bkpAdd('อ่านตาราง ' + t + ' …');
       const rows = await bkpFetchAll(t);
@@ -3898,12 +3926,201 @@ async function bkpRun(){
     }
     BKP.running = false;
     bkpDraw({ kind:'ok', name, missing:out.files_missing });
+    return { ok:true, missing:out.files_missing };
   } catch(e){
     BKP.running = false;
     bkpDraw({ kind:'err', msg:String((e && e.message) || e) });
+    return { ok:false };
   }
 }
 try { bkpHint(); } catch(_){}
+
+// ─── IMPX: นำข้อมูลที่เพิ่ม/แก้/ลบในโปรแกรม EXE กลับขึ้นระบบออนไลน์ ───
+// ใช้ RPC เดิมทั้งหมด (ไม่แก้โครงสร้างฐานข้อมูล) · ดูตัวอย่างก่อนเขียน · ต้องใส่ PIN · สำรองออนไลน์อัตโนมัติก่อนเริ่มเขียน
+// เทียบ 3 ฝั่ง: ต้นแบบ (ไฟล์ที่นำเข้า EXE) / ใน EXE ตอนนี้ / ออนไลน์ตอนนี้ — ถ้าแก้ทั้งสองฝั่งจะเป็น "ชนกัน" และข้ามไว้จนกว่าจะติ๊กเลือก
+const IMPX = { file:null, online:null, ops:[], running:false, done:new Set(), map:{ cat:{}, item:{}, trk:{} }, newItem:new Set(), newTrk:new Set(), newCat:new Set(), fails:[] };
+const IMPX_ITEM = ['data','status','department'];
+const IMPX_TRK = ['line','item_id','category_id','item_name','spec','asset_reg_no','sn','inh_no','nvh_no','acquisition_method','received_date','dto_date','reg_report_date','reg_approve_date','reg_record_date','repair_request_date','dispose_request_date','fact_report_date','carcass_return_date','dispose_approve_date','dispose_record_date','step_text','step_doc','note'];
+const IMPX_KINDS = [
+  ['cat-create','เพิ่มประเภท'], ['item-create','เพิ่มรายการพัสดุ'], ['item-update','แก้รายการพัสดุ'], ['item-delete','ลบรายการพัสดุ'],
+  ['trk-create','เพิ่มเรื่องติดตาม'], ['trk-update','แก้เรื่องติดตาม'], ['trk-delete','ลบเรื่องติดตาม'], ['file-add','เพิ่มไฟล์แนบ'], ['file-del','ลบไฟล์แนบ']
+];
+// ลำดับการเขียน: ประเภท → รายการ → เรื่อง → ไฟล์ (ลบไฟล์ก่อนลบเรื่อง, เพิ่มไฟล์หลังสร้างเรื่อง)
+const IMPX_ORDER = ['cat-create','item-create','item-update','trk-create','trk-update','file-del','trk-delete','item-delete','file-add'];
+
+function impxCanon(v){
+  if(Array.isArray(v)) return '[' + v.map(impxCanon).join(',') + ']';
+  if(v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + impxCanon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function impxFields(fields, row){ const o = {}; fields.forEach(f => o[f] = row[f] === undefined ? null : row[f]); return o; }
+function impxSame(fields, a, b){ return impxCanon(impxFields(fields, a)) === impxCanon(impxFields(fields, b)); }
+function impxById(arr){ const m = new Map(); (arr || []).forEach(r => m.set(r.id, r)); return m; }
+
+function impxOpen(){ document.getElementById('impx-file').value = ''; document.getElementById('impx-file').click(); }
+function impxClose(){ if(IMPX.running) return; document.getElementById('impx-overlay').classList.remove('show'); }
+function impxShow(body, foot){ document.getElementById('impx-body').innerHTML = body; document.getElementById('impx-foot').innerHTML = foot || ''; document.getElementById('impx-overlay').classList.add('show'); }
+function impxErr(msg){ impxShow(`<div class="bkp-box err"><b>นำเข้าไม่ได้</b><br>${escHtml(msg)}<br>ยังไม่ได้เขียนข้อมูลใดๆ ลงระบบ</div>`, '<button class="btn btn-ghost" onclick="impxClose()">ปิด</button>'); }
+
+async function impxPick(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  impxShow('<div class="bkp-step"><i class="fas fa-spinner fa-spin" style="color:var(--primary)"></i><span>กำลังอ่านไฟล์และข้อมูลออนไลน์…</span></div>');
+  try {
+    let file; try { file = JSON.parse(await f.text()); } catch(_){ return impxErr('อ่านไฟล์ไม่ได้ — ไม่ใช่ไฟล์สำรองที่ถูกต้อง'); }
+    if(!file || file.format !== 'supplies-backup' || file.format_version !== 1) return impxErr('ไม่ใช่ไฟล์สำรองของระบบรายการพัสดุ (หรือเป็นรุ่นที่ยังไม่รองรับ)');
+    if(!file.tables || !file.offline_changes || !file.offline_changes.tables) return impxErr('ไฟล์นี้ไม่มีรายการ "สิ่งที่เปลี่ยน" — ต้องเป็นไฟล์ที่กดสำรองข้อมูลจากโปรแกรม EXE รุ่น 1.1 ขึ้นไป (ไฟล์จากระบบออนไลน์ใช้ไม่ได้)');
+    const on = {};
+    for(const t of ['categories','items','asset_tracking','asset_tracking_file']) on[t] = await bkpFetchAll(t);
+    IMPX.file = file; IMPX.online = on; IMPX.done = new Set(); IMPX.fails = []; IMPX.map = { cat:{}, item:{}, trk:{} };
+    IMPX.ops = impxBuildPlan(file, on);
+    impxPreview();
+  } catch(e){ impxErr(String((e && e.message) || e)); }
+}
+
+function impxCatName(id){ const c = IMPX.file.tables.categories.find(x => x.id === id) || IMPX.online.categories.find(x => x.id === id); return c ? c.name : ('#' + id); }
+function impxItemLabel(r){ const d = r.data || {}; const nm = [d['ยี่ห้อ'], d['รุ่น']].filter(Boolean).join(' '); const no = d['NVH.No.'] || d['INH.No.'] || ''; return (nm || ('รายการ #' + r.id)) + (no ? ' · ' + no : ''); }
+
+function impxBuildPlan(f, on){
+  const ch = f.offline_changes.tables, T = f.tables, ops = [];
+  const mine = { categories:impxById(T.categories), items:impxById(T.items), asset_tracking:impxById(T.asset_tracking), asset_tracking_file:impxById(T.asset_tracking_file) };
+  const th = { categories:impxById(on.categories), items:impxById(on.items), asset_tracking:impxById(on.asset_tracking), asset_tracking_file:impxById(on.asset_tracking_file) };
+  const C = t => ch[t] || { created:[], updated:[], deleted:[] };
+  IMPX.newCat = new Set(C('categories').created); IMPX.newItem = new Set(C('items').created); IMPX.newTrk = new Set(C('asset_tracking').created);
+  const add = o => { o.key = o.kind + ':' + o.exeId; ops.push(o); return o; };
+  const base3 = (fields, t, mineRow, base, id) => {  // คืน [สถานะ, หมายเหตุ]
+    if(!t) return ['conflict', 'ถูกลบที่ออนไลน์แล้ว', true];
+    if(impxSame(fields, t, mineRow)) return ['same', ''];
+    if(!impxSame(fields, t, base)) return ['conflict', 'ที่ออนไลน์ก็ถูกแก้หลังจากสำรอง', false];
+    return ['ok', ''];
+  };
+  C('categories').created.forEach(id => {
+    const c = mine.categories.get(id), hit = on.categories.find(x => x.name === c.name);
+    if(hit){ IMPX.map.cat[id] = hit.id; add({ kind:'cat-create', exeId:id, row:c, status:'same', label:'ประเภท “' + c.name + '”' }); }
+    else add({ kind:'cat-create', exeId:id, row:c, status:'ok', label:'ประเภท “' + c.name + '”' });
+  });
+  const mapCat = id => IMPX.map.cat[id] !== undefined ? IMPX.map.cat[id] : id;
+  C('items').created.forEach(id => {
+    const r = mine.items.get(id), cid = mapCat(r.category_id);
+    const dup = IMPX.newCat.has(r.category_id) && IMPX.map.cat[r.category_id] === undefined ? null : on.items.find(x => x.category_id === cid && impxCanon(x.data) === impxCanon(r.data));
+    if(dup){ IMPX.map.item[id] = dup.id; add({ kind:'item-create', exeId:id, row:r, status:'same', label:impxItemLabel(r) + ' (' + impxCatName(r.category_id) + ')' }); }
+    else add({ kind:'item-create', exeId:id, row:r, status:'ok', label:impxItemLabel(r) + ' (' + impxCatName(r.category_id) + ')' });
+  });
+  C('items').updated.forEach(u => { const m = mine.items.get(u.id), [st, note, blocked] = base3(IMPX_ITEM, th.items.get(u.id), m, u.base, u.id);
+    add({ kind:'item-update', exeId:u.id, row:m, status:st, note, blocked, label:impxItemLabel(m) + ' (' + impxCatName(m.category_id) + ')' }); });
+  C('items').deleted.forEach(u => { const t = th.items.get(u.id); let st = 'ok', note = '', blocked = false;
+    if(!t) st = 'same'; else if(!impxSame(IMPX_ITEM, t, u.base)){ st = 'conflict'; note = 'ที่ออนไลน์ถูกแก้หลังจากสำรอง'; }
+    add({ kind:'item-delete', exeId:u.id, row:u.base, status:st, note, blocked, label:impxItemLabel(u.base) + ' (' + impxCatName(u.base.category_id) + ')' }); });
+  const trkLabel = r => (r.kind === 'dispose' ? 'จำหน่าย' : 'ขึ้นทะเบียน') + ' — ' + (r.item_name || ('#' + r.id));
+  C('asset_tracking').created.forEach(id => {
+    const r = mine.asset_tracking.get(id); let st = 'ok', note = '', blocked = false;
+    const itemExists = r.item_id == null || IMPX.newItem.has(r.item_id) || th.items.has(r.item_id);
+    const mappedItem = r.item_id == null ? null : (IMPX.map.item[r.item_id] !== undefined ? IMPX.map.item[r.item_id] : r.item_id);
+    const clash = mappedItem == null ? null : on.asset_tracking.find(x => x.item_id === mappedItem && x.kind === r.kind);
+    if(!itemExists){ st = 'conflict'; note = 'เครื่องที่อ้างอิงถูกลบที่ออนไลน์แล้ว'; blocked = true; }
+    else if(clash){ if(impxSame(IMPX_TRK.filter(k => k !== 'item_id' && k !== 'category_id'), clash, r)){ st = 'same'; IMPX.map.trk[id] = clash.id; } else { st = 'conflict'; note = 'เครื่องนี้มีเรื่องประเภทนี้อยู่ที่ออนไลน์แล้ว'; blocked = true; } }
+    add({ kind:'trk-create', exeId:id, row:r, status:st, note, blocked, label:trkLabel(r) });
+  });
+  C('asset_tracking').updated.forEach(u => { const m = mine.asset_tracking.get(u.id), [st, note, blocked] = base3(IMPX_TRK, th.asset_tracking.get(u.id), m, u.base, u.id);
+    add({ kind:'trk-update', exeId:u.id, row:m, status:st, note, blocked, label:trkLabel(m) }); });
+  C('asset_tracking').deleted.forEach(u => { const t = th.asset_tracking.get(u.id); let st = 'ok', note = '';
+    if(!t) st = 'same'; else if(!impxSame(IMPX_TRK, t, u.base)){ st = 'conflict'; note = 'ที่ออนไลน์ถูกแก้หลังจากสำรอง'; }
+    add({ kind:'trk-delete', exeId:u.id, row:u.base, status:st, note, blocked:false, label:trkLabel(u.base) }); });
+  C('asset_tracking_file').created.forEach(id => {
+    const r = mine.asset_tracking_file.get(id); let st = 'ok', note = '', blocked = false;
+    const tid = IMPX.map.trk[r.tracking_id] !== undefined ? IMPX.map.trk[r.tracking_id] : r.tracking_id;
+    if(!f.files || !f.files[r.path]){ st = 'conflict'; note = 'ไม่มีตัวไฟล์จริงในไฟล์สำรอง'; blocked = true; }
+    else if(on.asset_tracking_file.some(x => x.tracking_id === tid && x.step_key === r.step_key && x.file_name === r.file_name && x.size === r.size)) st = 'same';
+    add({ kind:'file-add', exeId:id, row:r, status:st, note, blocked, label:r.file_name + ' (เรื่อง #' + r.tracking_id + ')' });
+  });
+  C('asset_tracking_file').deleted.forEach(u => { const t = th.asset_tracking_file.get(u.id);
+    add({ kind:'file-del', exeId:u.id, row:u.base, status:t ? 'ok' : 'same', note:'', blocked:false, label:u.base.file_name + ' (เรื่อง #' + u.base.tracking_id + ')' }); });
+  ops.forEach(o => { o.take = o.status === 'ok'; });
+  return ops;
+}
+
+function impxCount(){ const n = { ok:0, same:0, conflict:0, take:0 }; IMPX.ops.forEach(o => { n[o.status]++; if(o.take) n.take++; }); return n; }
+
+function impxPreview(){
+  const f = IMPX.file, n = impxCount();
+  const rows = IMPX_KINDS.map(([k, lb]) => { const L = IMPX.ops.filter(o => o.kind === k); if(!L.length) return '';
+    return `<tr><td>${lb}</td><td>${L.filter(o => o.status === 'ok').length}</td><td>${L.filter(o => o.status === 'same').length}</td><td>${L.filter(o => o.status === 'conflict').length}</td></tr>`; }).join('');
+  const conf = IMPX.ops.map((o, i) => [o, i]).filter(([o]) => o.status === 'conflict');
+  const okList = IMPX.ops.filter(o => o.status === 'ok');
+  const kl = Object.fromEntries(IMPX_KINDS);
+  let h = `<div class="impx-meta">ไฟล์จาก EXE สร้างเมื่อ ${escHtml(new Date(f.created_at).toLocaleString('th-TH'))}${f.offline_changes.baseline_created_at ? ' · ต้นแบบคือไฟล์สำรองออนไลน์ ' + escHtml(new Date(f.offline_changes.baseline_created_at).toLocaleString('th-TH')) : ''}</div>`;
+  if(f.offline_changes.baseline_assumed) h += '<div class="bkp-box warn">โปรแกรม EXE เพิ่งอัปเดตเป็นรุ่น 1.1 — การแก้ไขที่ทำก่อนอัปเดตจะไม่ปรากฏในรายการนี้</div>';
+  if(!IMPX.ops.length) return impxShow(h + '<div class="bkp-box ok">ไม่มีการเปลี่ยนแปลงใน EXE ที่ต้องส่งกลับ</div>', '<button class="btn btn-ghost" onclick="impxClose()">ปิด</button>');
+  h += `<table class="impx-tbl"><tr><th>รายการ</th><th>จะเขียน</th><th>ตรงกันแล้ว (ข้าม)</th><th>ชนกัน</th></tr>${rows}</table>`;
+  if(okList.length) h += `<details><summary class="impx-sum">รายการที่จะเขียน (${okList.length})</summary><div class="impx-list">${okList.slice(0, 300).map(o => `<div>${escHtml(kl[o.kind])}: ${escHtml(o.label)}</div>`).join('')}${okList.length > 300 ? '<div>… และอีก ' + (okList.length - 300) + ' รายการ</div>' : ''}</div></details>`;
+  if(conf.length) h += `<div class="impx-sum" style="color:#b45309">ชนกัน ${conf.length} รายการ — ข้ามไว้ก่อน ติ๊กเฉพาะที่ต้องการให้ข้อมูลจาก EXE ทับของออนไลน์</div><div class="impx-list">${conf.map(([o, i]) => `<label class="${o.blocked ? 'blk' : ''}"><input type="checkbox" ${o.blocked ? 'disabled' : ''} ${o.take ? 'checked' : ''} onchange="impxTake(${i}, this.checked)"><span><b>${escHtml(kl[o.kind])}:</b> ${escHtml(o.label)}<br><small style="color:var(--text-muted)">${escHtml(o.note || '')}${o.blocked ? ' (ทำไม่ได้)' : ''}</small></span></label>`).join('')}</div>`;
+  h += '<div class="impx-meta">ก่อนเริ่มเขียน ระบบจะดาวน์โหลดไฟล์สำรองของออนไลน์ให้ 1 ไฟล์ และต้องใส่ PIN</div>';
+  impxShow(h, `<button class="btn btn-primary" id="impx-go" onclick="impxConfirm()" ${n.take ? '' : 'disabled'}><i class="fas fa-file-import"></i> ยืนยันนำเข้า (<span id="impx-n">${n.take}</span> รายการ)</button><button class="btn btn-ghost" onclick="impxClose()">ยกเลิก</button>`);
+}
+function impxTake(i, v){ IMPX.ops[i].take = !!v; const n = impxCount(); document.getElementById('impx-n').textContent = n.take; document.getElementById('impx-go').disabled = !n.take; }
+
+function impxConfirm(){ requirePin('นำเข้าข้อมูลจาก EXE ขึ้นระบบออนไลน์', impxStart); }
+
+async function impxStart(){
+  if(IMPX.running) return;
+  if(!IMPX.done.size){   // ครั้งแรก (ไม่ใช่ลองใหม่): สำรองออนไลน์ก่อนเขียน ถ้าไม่สำเร็จจะไม่เขียนอะไร
+    document.getElementById('impx-overlay').classList.remove('show');
+    BKP.steps = []; document.getElementById('bkp-overlay').classList.add('show');
+    const r = await bkpRun();
+    if(!r || !r.ok || (r.missing && r.missing.length)) return impxErr('สำรองข้อมูลออนไลน์ก่อนนำเข้าไม่สำเร็จ (ดูหน้าต่างสำรองข้อมูล)');
+    bkpClose();
+  }
+  IMPX.running = true; IMPX.fails = [];
+  const todo = IMPX.ops.filter(o => o.take && !IMPX.done.has(o.key)).sort((a, b) => IMPX_ORDER.indexOf(a.kind) - IMPX_ORDER.indexOf(b.kind));
+  let i = 0;
+  const draw = cur => impxShow(`<div class="impx-sum">กำลังเขียนข้อมูล ${i} / ${todo.length}</div><div class="impx-bar"><div style="width:${todo.length ? Math.round(i * 100 / todo.length) : 100}%"></div></div><div class="impx-meta">${escHtml(cur || '')}<br>กรุณาอย่าปิดหน้านี้</div>`);
+  for(const o of todo){
+    draw(Object.fromEntries(IMPX_KINDS)[o.kind] + ': ' + o.label);
+    try { await impxExec(o); IMPX.done.add(o.key); } catch(e){ IMPX.fails.push({ o, msg:String((e && e.message) || e) }); }
+    i++;
+  }
+  IMPX.running = false; impxResult(todo.length);
+}
+
+function impxCat(id){ if(IMPX.map.cat[id] !== undefined) return IMPX.map.cat[id]; if(IMPX.newCat.has(id)) throw new Error('ประเภทที่อ้างอิงยังไม่ถูกสร้าง'); return id; }
+function impxItemRef(id){ if(id == null) return null; if(IMPX.map.item[id] !== undefined) return IMPX.map.item[id]; if(IMPX.newItem.has(id)) throw new Error('รายการพัสดุที่อ้างอิงยังไม่ถูกสร้าง'); return id; }
+function impxTrkRef(id){ if(IMPX.map.trk[id] !== undefined) return IMPX.map.trk[id]; if(IMPX.newTrk.has(id)) throw new Error('เรื่องติดตามที่ผูกกับไฟล์นี้ยังไม่ถูกสร้าง'); return id; }
+function impxPayload(r){ const p = { kind:r.kind }; IMPX_TRK.forEach(k => p[k] = r[k] === undefined ? null : r[k]); p.item_id = impxItemRef(r.item_id); p.category_id = r.category_id == null ? null : impxCat(r.category_id); return p; }
+function impxBlob(b64, mime){ const bin = atob(b64), u = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type:mime }); }
+
+async function impxExec(o){
+  const rpc = async (name, a) => { const { data, error } = await sb.rpc(name, Object.assign({}, a, { p_pin:PIN_CORRECT })); if(error) throw error; return data; };
+  const rm = async paths => { try { if(paths && paths.length) await sb.storage.from(TRK_BUCKET).remove(paths); } catch(_){ /* ไฟล์ค้างในที่เก็บ ไม่กระทบข้อมูล */ } };
+  const r = o.row;
+  switch(o.kind){
+    case 'cat-create': { const d = await rpc('rpc_create_category', { p_name:r.name, p_headers:r.headers, p_display_order:r.display_order || 0 }); IMPX.map.cat[o.exeId] = d.id; break; }
+    case 'item-create': { const d = await rpc('rpc_upsert_item', { p_id:null, p_category_id:impxCat(r.category_id), p_data:r.data, p_status:r.status, p_department:r.department, p_row_index:r.row_index || 0 }); IMPX.map.item[o.exeId] = d.id; break; }
+    case 'item-update': await rpc('rpc_upsert_item', { p_id:r.id, p_category_id:r.category_id, p_data:r.data, p_status:r.status, p_department:r.department, p_row_index:r.row_index || 0 }); break;
+    case 'item-delete': await rpc('rpc_delete_item', { p_id:o.exeId }); break;
+    case 'trk-create': { const d = await rpc('rpc_upsert_tracking', { p_id:null, p_payload:impxPayload(r) }); IMPX.map.trk[o.exeId] = d.id; break; }
+    case 'trk-update': await rpc('rpc_upsert_tracking', { p_id:o.exeId, p_payload:impxPayload(r) }); break;
+    case 'trk-delete': await rm(await rpc('rpc_delete_tracking', { p_id:o.exeId })); break;
+    case 'file-del': await rm([await rpc('rpc_delete_tracking_file', { p_id:o.exeId })]); break;
+    case 'file-add': {
+      const tid = impxTrkRef(r.tracking_id), fb = IMPX.file.files[r.path];
+      const ext = r.mime === 'application/pdf' ? 'pdf' : r.mime === 'image/png' ? 'png' : 'jpg';
+      const path = `${tid}/${r.step_key}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error: ue } = await sb.storage.from(TRK_BUCKET).upload(path, impxBlob(fb.b64, r.mime), { contentType:r.mime, upsert:false });
+      if(ue) throw ue;
+      try { await rpc('rpc_add_tracking_file', { p_tracking_id:tid, p_step_key:r.step_key, p_path:path, p_file_name:r.file_name, p_mime:r.mime, p_size:r.size }); }
+      catch(e){ await rm([path]); throw e; }
+      break;
+    }
+  }
+}
+
+function impxResult(total){
+  const kl = Object.fromEntries(IMPX_KINDS), f = IMPX.fails, okN = total - f.length;
+  let h = `<div class="bkp-box ${f.length ? 'warn' : 'ok'}"><b>เขียนสำเร็จ ${okN} จาก ${total} รายการ</b>${f.length ? ' — ไม่สำเร็จ ' + f.length + ' รายการ' : ''}</div>`;
+  if(f.length) h += `<div class="impx-list">${f.map(x => `<div><b>${escHtml(kl[x.o.kind])}:</b> ${escHtml(x.o.label)}<br><small style="color:#dc2626">${escHtml(x.msg)}</small></div>`).join('')}</div>`;
+  h += '<div class="impx-meta">ขั้นตอนต่อไป: กด "สำรองข้อมูล" ในระบบออนไลน์อีกครั้ง แล้วนำไฟล์ใหม่เข้าโปรแกรม EXE (ผ่านป้ายสีส้ม) เพื่อให้ข้อมูลและเลข id ตรงกันทั้งสองฝั่ง</div>';
+  impxShow(h, (f.length ? '<button class="btn btn-primary" onclick="impxStart()"><i class="fas fa-rotate"></i> ลองใหม่เฉพาะที่ไม่สำเร็จ</button>' : '') + '<button class="btn btn-ghost" onclick="location.reload()">โหลดหน้าใหม่</button>');
+}
+try { if(window.__OFFLINE_EXE__){ const b = document.querySelector('button[onclick="impxOpen()"]'); if(b) b.style.display = 'none'; } } catch(_){}
 
 // ─── MOBILE: เปิด/ปิดเมนูซ้าย (มีผลเฉพาะจอแคบ ≤ 768px ตาม CSS) ───
 function toggleSidebar(open){
