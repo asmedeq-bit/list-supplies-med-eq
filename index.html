@@ -427,6 +427,12 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
 .bk-res.bad{background:#ef444418;border-color:#ef444466;margin-top:10px}
 .bk-res.note{background:#f59e0b18;border-color:#f59e0b66;margin-top:10px}
 @media (max-width:640px){ .bk-row{grid-template-columns:1fr;gap:4px} .bk-on,.bk-name,.bk-lock,.bk-auto{padding-top:0} }
+/* ── TRK: หน้าต่างเลือกแบบ PDF ── */
+.trk-pdf-hint{font-size:12px;color:var(--text-muted);margin-bottom:12px}
+.trk-pdf-opt{display:flex;gap:14px;align-items:center;width:100%;text-align:left;padding:14px 16px;margin-bottom:10px;border:1.5px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font-family:inherit;font-size:14px;cursor:pointer;transition:all .15s}
+.trk-pdf-opt:hover{border-color:var(--primary);background:var(--primary-light)}
+.trk-pdf-opt i{font-size:22px;color:var(--primary);width:28px;text-align:center;flex-shrink:0}
+.trk-pdf-opt small{font-size:12px;color:var(--text-muted)}
 /* ── MOBILE: หน้าจอแคบ (มือถือ) — เมนูซ้ายเป็นลิ้นชักเปิดด้วยปุ่ม ☰ · จอคอมไม่เปลี่ยน ── */
 .btn-menu{display:none;width:38px;height:38px;border-radius:9px;border:1.5px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
 #sidebar-backdrop{display:none}
@@ -743,6 +749,7 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
           <div class="export-group">
             <button class="btn btn-ghost btn-sm" onclick="trkExport('csv')"><i class="fas fa-file-csv"></i> CSV</button>
             <button class="btn btn-ghost btn-sm" onclick="trkExport('xlsx')"><i class="fas fa-file-excel"></i> XLSX</button>
+            <button class="btn btn-ghost btn-sm" onclick="trkPdfChoose()" title="ส่งออก PDF ตามตัวกรองที่ใช้อยู่ — เลือกแบบสรุป หรือแบบละเอียด"><i class="fas fa-file-pdf"></i> PDF</button>
           </div>
         </div>
         <div class="table-container">
@@ -915,6 +922,28 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
       <button class="btn btn-ghost" onclick="closeModal()">ยกเลิก</button>
       <button class="btn btn-primary" onclick="saveRow()"><i class="fas fa-save"></i> บันทึก</button>
     </div>
+  </div>
+</div>
+
+<!-- TRK: เลือกแบบ PDF ของหน้ารายการติดตาม -->
+<div class="modal-overlay" id="trk-pdf-overlay">
+  <div class="modal" style="max-width:540px">
+    <div class="modal-header">
+      <h2><i class="fas fa-file-pdf" style="color:#dc2626"></i> ส่งออก PDF</h2>
+      <button class="modal-close" onclick="trkPdfClose()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="trk-pdf-hint" id="trk-pdf-hint"></div>
+      <button type="button" class="trk-pdf-opt" onclick="trkPdfGo('sum')">
+        <i class="fas fa-list-check"></i>
+        <span><b>สรุป</b> — หน้าตาแบบหน้าแอป<br><small>1 แถวต่อเรื่อง: จุดขั้นตอน · สถานะ · วันค้าง · รายการพัสดุ</small></span>
+      </button>
+      <button type="button" class="trk-pdf-opt" onclick="trkPdfGo('detail')">
+        <i class="fas fa-table-cells"></i>
+        <span><b>ละเอียด</b> — ทุกขั้นตอน<br><small>วันที่ · ข้อความ · เลขที่หนังสือ ของทุกขั้น + หมายเหตุ (ตัวอักษรเล็กลง)</small></span>
+      </button>
+    </div>
+    <div class="modal-footer"><button class="btn btn-ghost" onclick="trkPdfClose()">ยกเลิก</button></div>
   </div>
 </div>
 
@@ -4856,6 +4885,118 @@ function trkExport(type){
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, ('ติดตาม' + TRK_KIND_LABEL[kind]).substring(0,31));
     XLSX.writeFile(wb, name + '.xlsx');
   }
+}
+/** ส่งออก PDF หน้ารายการติดตาม (จำหน่าย/ขึ้นทะเบียน) หน้าตาแบบหน้าแอป — ตามตัวกรอง/คำค้นที่ใช้อยู่ (ทุกหน้า ไม่ใช่เฉพาะหน้าที่แสดง)
+ *  ใช้เทคนิคเดียวกับ PDF อื่นในแอป: เปิดหน้าต่างใหม่ + window.print() ฟอนต์ Sarabun · พื้นขาวแบบโหมดสว่าง (ประหยัดหมึก) */
+function trkPdfChoose(){
+  if(!TRK.loaded){ toast('ยังโหลดข้อมูลไม่เสร็จ', 'error'); return; }
+  const n = trkFilterRows().length;
+  if(!n){ toast('ไม่มีเรื่องตามตัวกรองให้ส่งออก', 'error'); return; }
+  document.getElementById('trk-pdf-hint').textContent = `ส่งออกเรื่อง${TRK_KIND_LABEL[TRK.kind]}ตามตัวกรองที่ใช้อยู่ ${n} เรื่อง — เลือกแบบรายงาน`;
+  document.getElementById('trk-pdf-overlay').classList.add('show');
+}
+function trkPdfClose(){ document.getElementById('trk-pdf-overlay').classList.remove('show'); }
+function trkPdfGo(mode){ trkPdfClose(); trkExportListPDF(mode); }
+/** mode: 'sum' = สรุปแบบหน้าแอป (ค่าเริ่มต้น) · 'detail' = ละเอียดทุกขั้น (วันที่/ข้อความ/เลขที่หนังสือ + หมายเหตุ) */
+function trkExportListPDF(mode){
+  const detail = mode === 'detail';
+  if(!TRK.loaded){ toast('ยังโหลดข้อมูลไม่เสร็จ', 'error'); return; }
+  const kind = TRK.kind, steps = TRK_STEPS[kind], list = trkFilterRows();
+  if(!list.length){ toast('ไม่มีเรื่องตามตัวกรองให้ส่งออก', 'error'); return; }
+  // ตัวกรองที่ใช้อยู่ (ข้อความตามที่เห็นใน dropdown)
+  const selTxt = id => { const el = document.getElementById(id); return el && el.value ? el.options[el.selectedIndex].text.trim() : ''; };
+  const q = document.getElementById('trk-search').value.trim();
+  const fl = [selTxt('trk-f-line'), selTxt('trk-f-stage'), selTxt('trk-f-fy'), selTxt('trk-f-link')].filter(Boolean).concat(q ? ['ค้นหา "' + q + '"'] : []);
+  // การ์ดสรุป + จำนวนเรื่องที่รอแต่ละขั้น (นับจากรายการที่ส่งออก)
+  const nOpen = list.filter(x => !x.p.complete).length, nDone = list.length - nOpen;
+  const nOld = list.filter(x => !x.p.complete && x.p.days !== null && x.p.days > TRK_AGE_BAD).length;
+  const card = (cls, label, v, sub) => `<div class="card"><div class="ic ${cls}"></div><div><div class="cl">${label}</div><div class="cv">${v}</div><div class="cs">${sub}</div></div></div>`;
+  const stageCnt = steps.map((s,i) => list.filter(x => !x.p.complete && x.p.waitIdx === i).length);
+  const dots = p => `<span class="dots">${p.steps.map((s,i) => `<i class="dot ${p.done[i] ? 'done' : i === p.waitIdx ? 'wait' : p.gaps.includes(i) ? 'gap' : ''}"></i>`).join('')}</span> <span class="sub">${p.last + 1}/${p.steps.length}</span>`;
+  const status = p => p.complete
+    ? `<span class="badge good">เสร็จ ${escHtml(trkFmtDate(p.endDate))}</span>${p.fy ? ` <span class="sub">ปีงบฯ ${p.fy}</span>` : ''}`
+    : `<span class="badge wait">${escHtml(trkStageText(p))}</span>${p.gaps.length ? ' <span class="warn" title="มีขั้นก่อนหน้าที่ไม่มีข้อมูล">⚠</span>' : ''}`;
+  const age = p => p.complete ? '<span class="age ok">เสร็จแล้ว</span>' : p.days === null ? '<span class="age na">—</span>'
+    : `<span class="age ${p.days > TRK_AGE_BAD ? 'bad' : p.days > TRK_AGE_WARN ? 'warn' : 'ok'}">${p.days} วัน</span>`;
+  // แบบละเอียด: ช่องของแต่ละขั้น = วันที่ (หรือข้อความถ้าไม่มีวันที่) + เลขที่หนังสือ · สีพื้นตามสถานะขั้น
+  const stepCell = (r, p, s, i) => {
+    const d = r[s.k], tx = trkStepText(r, s.k), doc = trkStepDoc(r, s.k);
+    const cls = p.done[i] ? 'sd' : i === p.waitIdx ? 'sw' : p.gaps.includes(i) ? 'sg' : '';
+    const main = d ? `<div class="dt">${escHtml(trkFmtDate(d))}</div>` : tx ? '' : `<div class="na">${i === p.waitIdx ? 'กำลังรอ' : '—'}</div>`;
+    return `<td class="st ${cls}">${main}${tx ? `<div class="tx">${escHtml(tx)}</div>` : ''}${doc ? `<div class="doc">ที่ ${escHtml(doc)}</div>` : ''}</td>`;
+  };
+  const trsDetail = () => list.map(({r,p},i) => {
+    const ids = [r.sn && 'S/N ' + r.sn, r.inh_no && 'INH ' + r.inh_no, r.nvh_no && 'NVH ' + r.nvh_no].filter(Boolean).join(' · ');
+    const cat = r.category_id ? S.categories.find(c => c.id === r.category_id) : null;
+    const extra = [r.spec, kind === 'register' && r.acquisition_method ? 'การได้มา: ' + r.acquisition_method : ''].filter(Boolean).join(' · ');
+    return `<tr><td class="no">${i + 1}</td>
+      <td class="dv"><div class="nm">${escHtml(r.item_name || '—')}</div><div class="sub">${escHtml(r.asset_reg_no || '—')} · ${escHtml(TRK_LINE_LABEL[r.line] || r.line || '')}</div>${ids ? `<div class="sub">${escHtml(ids)}</div>` : ''}${extra ? `<div class="sub">${escHtml(extra)}</div>` : ''}<div class="sub">${r.item_id ? `<span class="lk">#${r.item_id}</span> ${escHtml(cat ? cat.name : '')}` : 'ไม่มีในรายการพัสดุ'}</div></td>
+      ${p.steps.map((s,k) => stepCell(r, p, s, k)).join('')}
+      <td class="nw">${status(p)}<div style="margin-top:3px">${age(p)}</div></td>
+      <td class="nt">${escHtml(r.note || '')}</td></tr>`;
+  }).join('');
+  const trs = detail ? trsDetail() : list.map(({r,p},i) => {
+    const ids = [r.sn && 'S/N ' + r.sn, r.inh_no && 'INH ' + r.inh_no, r.nvh_no && 'NVH ' + r.nvh_no].filter(Boolean).join(' · ');
+    const cat = r.category_id ? S.categories.find(c => c.id === r.category_id) : null;
+    return `<tr><td class="no">${i + 1}</td>
+      <td><div class="nm">${escHtml(r.item_name || '—')}</div><div class="sub">${escHtml(r.asset_reg_no || '—')} · ${escHtml(TRK_LINE_LABEL[r.line] || r.line || '')}</div></td>
+      <td><span class="sub">${escHtml(ids || '—')}</span></td>
+      <td class="nw">${dots(p)}</td><td>${status(p)}</td><td class="nw">${age(p)}</td>
+      <td>${r.item_id ? `<span class="lk">#${r.item_id}</span> <span class="sub">${escHtml(cat ? cat.name : '')}</span>` : '<span class="sub">ไม่มีในรายการพัสดุ</span>'}</td></tr>`;
+  }).join('');
+  const title = 'ติดตาม' + TRK_KIND_LABEL[kind] + 'ครุภัณฑ์' + (detail ? ' (ละเอียด)' : '');
+  const win = window.open('', '_blank');
+  if(!win){ toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — กรุณาอนุญาต popup', 'error'); return; }
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escHtml(title)}_${trkYmd(new Date())}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page{size:A4 landscape;margin:10mm}
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:'Sarabun',sans-serif;font-size:12px;color:#1e293b;background:#fff;padding:18px;margin:0}
+  .top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:2px solid #1a56db;padding-bottom:8px;margin-bottom:10px}
+  h1{font-size:18px;margin:0;color:#1e293b} .flow{font-size:11px;color:#64748b} .meta{font-size:11px;color:#64748b;text-align:right;line-height:1.5}
+  .filters{font-size:11px;color:#475569;margin-bottom:10px} .filters b{color:#1a56db}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+  .card{display:flex;gap:10px;align-items:flex-start;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff}
+  .ic{width:30px;height:30px;border-radius:9px;flex-shrink:0} .ic.blue{background:#dbeafe} .ic.orange{background:#ffedd5} .ic.purple{background:#ede9fe} .ic.green{background:#d1fae5}
+  .cl{font-size:11px;color:#64748b;font-weight:600} .cv{font-size:20px;font-weight:700;line-height:1.2} .cs{font-size:10px;color:#94a3b8}
+  .stages{display:grid;grid-template-columns:repeat(${steps.length},1fr);gap:8px;margin-bottom:12px}
+  .stg{border:1.5px solid #e2e8f0;border-radius:9px;padding:6px 10px} .stg .l{font-size:10px;color:#64748b;font-weight:600} .stg .v{font-size:16px;font-weight:700;color:#d97706}
+  .tbl{border:1px solid #e2e8f0;border-radius:10px;overflow:hidden}
+  .tbl h2{font-size:13px;margin:0;padding:8px 12px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between}
+  .tbl h2 span{font-size:11px;color:#64748b;font-weight:400}
+  table{width:100%;border-collapse:collapse}
+  th{background:#f8fafc;color:#64748b;font-size:11px;font-weight:700;text-align:left;padding:7px 8px;border-bottom:2px solid #e2e8f0}
+  td{padding:6px 8px;border-bottom:1px solid #eef2f7;font-size:11.5px;vertical-align:middle}
+  td.no{color:#94a3b8;font-weight:600;background:#f8fafc;width:30px} td.nw{white-space:nowrap}
+  .nm{color:#1a56db;font-weight:600} .lk{color:#1a56db;font-weight:600} .sub{font-size:10.5px;color:#64748b}
+  .dots{display:inline-flex;gap:3px;vertical-align:middle} .dot{width:10px;height:10px;border-radius:50%;border:1.5px solid #cbd5e1;display:inline-block}
+  .dot.done{background:#10b981;border-color:#10b981} .dot.wait{background:#f59e0b;border-color:#f59e0b} .dot.gap{border-color:#ef4444;border-style:dashed}
+  .badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:10.5px;font-weight:600;white-space:nowrap} .badge.good{background:#dcfce7;color:#15803d} .badge.wait{background:#fef3c7;color:#92400e}
+  .warn{color:#ef4444;font-weight:700}
+  .age{display:inline-block;padding:2px 9px;border-radius:20px;font-size:10.5px;font-weight:700} .age.ok{background:#dcfce7;color:#15803d} .age.warn{background:#fef3c7;color:#92400e} .age.bad{background:#fee2e2;color:#b91c1c} .age.na{background:#f1f5f9;color:#64748b}
+  .legend{font-size:10.5px;color:#64748b;margin-top:8px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  td.st{font-size:10px;min-width:62px;vertical-align:top;border-left:1px solid #eef2f7} td.st.sd{background:#f0fdf4} td.st.sw{background:#fffbeb} td.st.sg{background:#fef2f2}
+  .dt{font-weight:700;color:#1e293b} .tx{color:#64748b;font-style:italic} .doc{color:#1a56db} .na{color:#94a3b8}
+  td.dv{min-width:150px;vertical-align:top} td.nt{font-size:10px;color:#475569;max-width:140px;vertical-align:top}
+  .sw-box{display:inline-block;width:12px;height:12px;border:1px solid #e2e8f0;border-radius:3px;vertical-align:middle}
+  ${detail ? 'td{font-size:10.5px;padding:5px 6px} th{font-size:10px;padding:6px} .cv{font-size:17px}' : ''}
+  @media print{ body{padding:0} tr{break-inside:avoid} thead{display:table-header-group} }
+</style></head><body>
+<div class="top"><div><h1>${escHtml(title)}</h1><div class="flow">${steps.map(s => escHtml(s.l)).join(' → ')}</div></div>
+  <div class="meta">แผนกบริการเครื่องมือแพทย์<br>วันที่พิมพ์: ${escHtml(new Date().toLocaleDateString('th-TH', { dateStyle:'long' }))}</div></div>
+<div class="filters">ตัวกรอง: ${fl.length ? fl.map(f => `<b>${escHtml(f)}</b>`).join(' · ') : '<b>ทั้งหมด</b> (ไม่ได้กรอง)'}</div>
+<div class="cards">${card('blue', 'เรื่อง' + TRK_KIND_LABEL[kind] + 'ทั้งหมด', list.length, 'ตามตัวกรอง')}${card('orange', 'กำลังดำเนินการ', nOpen, 'ยังไม่ถึงขั้นสุดท้าย')}${card('purple', 'ค้างเกิน ' + TRK_AGE_BAD + ' วัน', nOld, 'นับจากวันที่ล่าสุดที่บันทึก')}${card('green', 'เสร็จแล้ว', nDone, escHtml(steps[steps.length - 1].l) + 'แล้ว')}</div>
+<div class="stages">${steps.map((s,i) => `<div class="stg"><div class="l">${i + 1}. รอ${escHtml(s.l)}</div><div class="v">${stageCnt[i]}</div></div>`).join('')}</div>
+<div class="tbl"><h2>รายการเรื่อง${escHtml(TRK_KIND_LABEL[kind])} <span>${list.length} เรื่อง · เรียงค้างนานสุดก่อน แล้วตามด้วยเรื่องที่เสร็จ</span></h2>
+<table><thead><tr>${detail
+  ? `<th>#</th><th>เครื่อง / ทะเบียน · S/N · INH · NVH</th>${steps.map((s,i) => `<th>${i + 1}. ${escHtml(s.l)}</th>`).join('')}<th>สถานะ / ค้าง</th><th>หมายเหตุ</th>`
+  : '<th>#</th><th>เครื่อง / ทะเบียนครุภัณฑ์</th><th>S/N · INH · NVH</th><th>ขั้นตอน</th><th>สถานะ</th><th>ค้าง</th><th>รายการพัสดุ</th>'}</tr></thead><tbody>${trs}</tbody></table></div>
+<div class="legend">${detail ? '<span><i class="sw-box" style="background:#f0fdf4"></i> ขั้นที่เสร็จ</span><span><i class="sw-box" style="background:#fffbeb"></i> ขั้นที่กำลังรอ</span><span><i class="sw-box" style="background:#fef2f2"></i> ข้ามขั้น/ไม่มีข้อมูล</span><span><i>ตัวเอียง</i> = ข้อความที่บันทึกในขั้น</span><span style="color:#1a56db">ที่ … = เลขที่หนังสือ</span>' : ''}<span><i class="dot done"></i> เสร็จ</span><span><i class="dot wait"></i> กำลังรอ</span><span><i class="dot gap"></i> ข้ามขั้น/ไม่มีข้อมูล</span><span><i class="dot"></i> ยังไม่ถึง</span><span>ค้าง: <span class="age ok">≤ ${TRK_AGE_WARN} วัน</span> <span class="age warn">≤ ${TRK_AGE_BAD} วัน</span> <span class="age bad">&gt; ${TRK_AGE_BAD} วัน</span></span></div>
+<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script>
+</body></html>`);
+  win.document.close();
 }
 </script>
 </body>
