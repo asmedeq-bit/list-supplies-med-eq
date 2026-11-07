@@ -433,6 +433,16 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
 .trk-pdf-opt:hover{border-color:var(--primary);background:var(--primary-light)}
 .trk-pdf-opt i{font-size:22px;color:var(--primary);width:28px;text-align:center;flex-shrink:0}
 .trk-pdf-opt small{font-size:12px;color:var(--text-muted)}
+/* ── BKP: สำรองข้อมูล ── */
+.bkp-dot{display:none;width:8px;height:8px;border-radius:50%;background:#f59e0b;margin-left:auto;flex-shrink:0}
+.bkp-hint{font-size:10px;line-height:1.4;margin-top:3px;padding-left:2px;color:rgba(255,255,255,.55)}
+.bkp-step{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:4px 0;color:var(--text)}
+.bkp-step i{width:16px;margin-top:3px;text-align:center;flex-shrink:0}
+.bkp-note{font-size:12px;color:var(--text-muted);margin-top:12px;line-height:1.55}
+.bkp-box{margin-top:12px;padding:10px 12px;border-radius:8px;font-size:12.5px;line-height:1.55}
+.bkp-box.warn{background:rgba(245,158,11,.15);color:#b45309}
+.bkp-box.err{background:rgba(220,38,38,.12);color:#dc2626}
+.bkp-box.ok{background:rgba(16,185,129,.13);color:#047857}
 /* ── MOBILE: หน้าจอแคบ (มือถือ) — เมนูซ้ายเป็นลิ้นชักเปิดด้วยปุ่ม ☰ · จอคอมไม่เปลี่ยน ── */
 .btn-menu{display:none;width:38px;height:38px;border-radius:9px;border:1.5px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
 #sidebar-backdrop{display:none}
@@ -527,8 +537,11 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
     <div class="sidebar-footer">
       <div><i class="fas fa-bolt"></i> Powered by Supabase</div>
       <div style="margin-top:4px;font-size:10px;line-height:1.4">รายการพัสดุแผนกบริการเครื่องมือแพทย์</div>
+      <div id="app-version" class="bkp-hint" style="margin-top:2px"></div>
       <button class="btn-theme-sidebar" onclick="toggleTheme()"><i class="fas fa-sun" id="theme-icon-sidebar"></i> <span id="theme-label-sidebar">โหมดสว่าง</span></button>
       <button class="btn-theme-sidebar" onclick="openUserManual()"><i class="fas fa-book"></i> <span>คู่มือการใช้งาน</span></button>
+      <button class="btn-theme-sidebar" onclick="bkpOpen()" title="ดาวน์โหลดข้อมูลทั้งหมดเป็นไฟล์เดียว — ใช้นำเข้าในโปรแกรม EXE"><i class="fas fa-database"></i> <span>สำรองข้อมูล</span><span id="bkp-dot" class="bkp-dot"></span></button><!-- BKP -->
+      <div id="bkp-hint" class="bkp-hint"></div>
       <button class="btn-logout" onclick="doLogout()"><i class="fas fa-sign-out-alt"></i> ออกจากระบบ</button>
     </div>
   </nav>
@@ -944,6 +957,18 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
       </button>
     </div>
     <div class="modal-footer"><button class="btn btn-ghost" onclick="trkPdfClose()">ยกเลิก</button></div>
+  </div>
+</div>
+
+<!-- BKP: สำรองข้อมูลทั้งหมด (อยู่ก่อน PIN เพื่อให้หน้าต่าง PIN ซ้อนอยู่ด้านบน) -->
+<div class="modal-overlay" id="bkp-overlay">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-header">
+      <h2><i class="fas fa-database" style="color:var(--primary)"></i> สำรองข้อมูล</h2>
+      <button class="modal-close" onclick="bkpClose()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body" id="bkp-body"></div>
+    <div class="modal-footer" id="bkp-foot"></div>
   </div>
 </div>
 
@@ -3760,6 +3785,125 @@ function highlightMatch(val, q, mode){
   return `${escHtml(val.substring(0,idx))}<mark class="search-highlight">${escHtml(val.substring(idx,idx+q.length))}</mark>${escHtml(val.substring(idx+q.length))}`;
 }
 function clearSearch(){ document.getElementById('search-input').value=''; document.getElementById('btn-clear-search').style.display='none'; applyFilters(); }
+
+// ─── BKP: สำรองข้อมูลทั้งหมดเป็นไฟล์เดียว (ใช้นำเข้าในโปรแกรม EXE) ───
+// อ่านอย่างเดียว ไม่เขียนอะไรกลับฐานข้อมูล · ไม่รวม app_secrets (เก็บ PIN) / keepalive_log / ตารางสำรองเก่า
+const APP_VERSION = '2026.11.07-1';
+const BKP = { running:false, steps:[], key:'sup_last_backup', warnDays:30, page:1000,
+  tables:['categories','items','asset_tracking','asset_tracking_file','asset_tracking_log'] };
+
+function bkpLast(){
+  try { const v = JSON.parse(localStorage.getItem(BKP.key) || 'null'); return v && v.t ? v : null; } catch(_){ return null; }
+}
+function bkpHint(){
+  const h = document.getElementById('bkp-hint'), dot = document.getElementById('bkp-dot'), ver = document.getElementById('app-version');
+  if(ver) ver.textContent = 'เวอร์ชัน ' + APP_VERSION;
+  if(!h) return;
+  const last = bkpLast(); let txt, warn = false;
+  if(!last){ txt = 'ยังไม่เคยสำรองในเบราว์เซอร์นี้'; warn = true; }
+  else {
+    const d = new Date(last.t), days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    txt = 'สำรองล่าสุด ' + d.toLocaleDateString('th-TH', { day:'numeric', month:'short', year:'2-digit' });
+    if(days >= BKP.warnDays){ txt += ' · เกิน ' + BKP.warnDays + ' วัน'; warn = true; }
+  }
+  h.textContent = txt; h.style.color = warn ? '#fbbf24' : '';
+  if(dot) dot.style.display = warn ? 'inline-block' : 'none';
+}
+
+function bkpOpen(){ requirePin('สำรองข้อมูลทั้งหมด', bkpStart); }
+function bkpClose(){
+  if(BKP.running) return;
+  document.getElementById('bkp-overlay').classList.remove('show');
+}
+function bkpStart(){
+  if(BKP.running) return;
+  BKP.steps = [];
+  document.getElementById('bkp-overlay').classList.add('show');
+  bkpRun();
+}
+
+function bkpAdd(text){ const st = { t:text, s:'run' }; BKP.steps.push(st); bkpDraw(); return st; }
+function bkpEnd(st, text, ok){ st.t = text; st.s = ok ? 'ok' : 'bad'; bkpDraw(); }
+
+function bkpDraw(final){
+  const body = document.getElementById('bkp-body'), foot = document.getElementById('bkp-foot');
+  if(!body || !foot) return;
+  const ic = { run:'<i class="fas fa-spinner fa-spin" style="color:var(--primary)"></i>', ok:'<i class="fas fa-check-circle" style="color:#10b981"></i>', bad:'<i class="fas fa-exclamation-triangle" style="color:#f59e0b"></i>' };
+  let h = BKP.steps.map(st => `<div class="bkp-step">${ic[st.s]}<span>${escHtml(st.t)}</span></div>`).join('');
+  if(final && final.kind === 'ok'){
+    h += `<div class="bkp-box ok"><b>บันทึกไฟล์แล้ว:</b> ${escHtml(final.name)}<br>เก็บไว้ในที่ปลอดภัย และนำเข้าในโปรแกรม EXE ได้ตอนที่ต้องใช้</div>`;
+    if(final.missing.length) h += `<div class="bkp-box warn"><b>ไฟล์แนบที่ดาวน์โหลดไม่ได้ ${final.missing.length} ไฟล์</b> (ไม่ได้อยู่ในไฟล์สำรอง):<br>${final.missing.map(m => escHtml(m.file_name || m.path)).join('<br>')}<br>กด "สำรองใหม่" เพื่อลองอีกครั้ง</div>`;
+  } else if(final && final.kind === 'err'){
+    h += `<div class="bkp-box err"><b>ไม่ได้บันทึกไฟล์</b> เพราะข้อมูลอาจไม่ครบ<br>${escHtml(final.msg)}</div>`;
+  } else {
+    h += '<div class="bkp-note">กำลังดึงข้อมูลทั้งหมด กรุณาอย่าปิดหน้านี้…</div>';
+  }
+  body.innerHTML = h;
+  const busy = !final;
+  foot.innerHTML = busy ? '' :
+    ((final.kind === 'err' || (final.missing && final.missing.length)) ? '<button class="btn btn-primary" onclick="bkpStart()"><i class="fas fa-rotate"></i> สำรองใหม่</button>' : '') +
+    '<button class="btn btn-ghost" onclick="bkpClose()">ปิด</button>';
+}
+
+async function bkpFetchAll(table){
+  const head = await sb.from(table).select('*', { count:'exact', head:true });
+  if(head.error) throw new Error(table + ': ' + head.error.message);
+  const expect = head.count || 0, rows = [];
+  for(let from = 0; from < expect; from += BKP.page){
+    const { data, error } = await sb.from(table).select('*').order('id').range(from, from + BKP.page - 1);
+    if(error) throw new Error(table + ': ' + error.message);
+    if(!data || !data.length) break;
+    rows.push(...data);
+  }
+  if(rows.length !== expect || new Set(rows.map(r => r.id)).size !== rows.length)
+    throw new Error(table + ': ได้ ' + rows.length + ' จาก ' + expect + ' แถว (อาจมีคนแก้ข้อมูลระหว่างสำรอง ลองใหม่อีกครั้ง)');
+  return rows;
+}
+function bkpB64(blob){
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+}
+
+async function bkpRun(){
+  BKP.running = true; bkpDraw();
+  try {
+    const out = { format:'supplies-backup', format_version:1, app_version:APP_VERSION, created_at:new Date().toISOString(),
+                  counts:{}, tables:{}, files:{}, files_missing:[] };
+    for(const t of BKP.tables){
+      const st = bkpAdd('อ่านตาราง ' + t + ' …');
+      const rows = await bkpFetchAll(t);
+      out.tables[t] = rows; out.counts[t] = rows.length;
+      bkpEnd(st, t + ': ' + rows.length + ' แถว', true);
+    }
+    const frows = out.tables.asset_tracking_file;
+    if(frows.length){
+      const st = bkpAdd('ดาวน์โหลดไฟล์แนบ ' + frows.length + ' ไฟล์ …');
+      for(const f of frows){
+        try {
+          const { data: blob, error } = await sb.storage.from(TRK_BUCKET).download(f.path);
+          if(error || !blob || !blob.size) throw (error || new Error('ไฟล์ว่าง'));
+          out.files[f.path] = { name:f.file_name, mime:f.mime || blob.type, size:blob.size, b64:await bkpB64(blob) };
+        } catch(e){ out.files_missing.push({ path:f.path, file_name:f.file_name, error:String((e && e.message) || e) }); }
+      }
+      const okN = Object.keys(out.files).length;
+      bkpEnd(st, 'ไฟล์แนบ: ' + okN + ' จาก ' + frows.length + ' ไฟล์', !out.files_missing.length);
+    }
+    const d = new Date();
+    const name = 'supplies_backup_' + trkYmd(d) + '_' + String(d.getHours()).padStart(2,'0') + String(d.getMinutes()).padStart(2,'0') + '.json';
+    const url = URL.createObjectURL(new Blob([JSON.stringify(out)], { type:'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    if(!out.files_missing.length){
+      try { localStorage.setItem(BKP.key, JSON.stringify({ t:out.created_at, counts:out.counts })); } catch(_){}
+      bkpHint();
+    }
+    BKP.running = false;
+    bkpDraw({ kind:'ok', name, missing:out.files_missing });
+  } catch(e){
+    BKP.running = false;
+    bkpDraw({ kind:'err', msg:String((e && e.message) || e) });
+  }
+}
+try { bkpHint(); } catch(_){}
 
 // ─── MOBILE: เปิด/ปิดเมนูซ้าย (มีผลเฉพาะจอแคบ ≤ 768px ตาม CSS) ───
 function toggleSidebar(open){
