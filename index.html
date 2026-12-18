@@ -692,7 +692,12 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
         </div>
         <div class="table-container">
           <div class="table-header">
-            <h3 id="table-title">รายการ</h3>
+            <div style="display:flex;align-items:center;gap:4px;min-width:0">
+              <h3 id="table-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">รายการ</h3>
+              <!-- CATREN/CATDEL: แก้ไขชื่อ/ลบประเภทพัสดุ -->
+              <button class="btn btn-ghost btn-sm btn-icon" onclick="openRenameCategory()" title="แก้ไขชื่อประเภทนี้" style="padding:4px 6px;border:none;flex-shrink:0"><i class="fas fa-pen" style="font-size:12px"></i></button>
+              <button class="btn btn-ghost btn-sm btn-icon" onclick="openDeleteCategory()" title="ลบประเภทนี้" style="padding:4px 6px;border:none;flex-shrink:0;color:var(--danger)"><i class="fas fa-trash" style="font-size:12px"></i></button>
+            </div>
             <div style="display:flex;align-items:center;gap:10px">
               <span class="record-count" id="record-count"></span>
               <select class="page-size-sel" onchange="changePS(this.value)">
@@ -1064,6 +1069,43 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeDelModal()">ยกเลิก</button>
       <button class="btn btn-danger" onclick="confirmDelete()"><i class="fas fa-trash"></i> ลบ</button>
+    </div>
+  </div>
+</div>
+
+<!-- CATREN: แก้ไขชื่อประเภทพัสดุ -->
+<div class="modal-overlay" id="catren-overlay">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <h2><i class="fas fa-pen" style="color:var(--primary)"></i> แก้ไขชื่อประเภทพัสดุ</h2>
+      <button class="modal-close" onclick="closeRenameCategory()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group full">
+        <label class="form-label">ชื่อประเภทพัสดุ <span style="color:var(--danger)">*</span></label>
+        <input type="text" class="plain-input" id="catren-name-input" placeholder="เช่น เครื่องช่วยหายใจ">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeRenameCategory()">ยกเลิก</button>
+      <button class="btn btn-primary" onclick="confirmRenameCategory()"><i class="fas fa-save"></i> บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<!-- CATDEL: ลบประเภทพัสดุ -->
+<div class="modal-overlay" id="catdel-overlay">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header">
+      <h2 style="color:var(--danger)"><i class="fas fa-trash-alt"></i> ลบประเภทพัสดุ</h2>
+      <button class="modal-close" onclick="closeDeleteCategoryModal()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div id="catdel-info" style="padding:12px;background:var(--bg);border-radius:8px;font-size:13px;border-left:3px solid var(--danger)"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeDeleteCategoryModal()">ยกเลิก</button>
+      <button class="btn btn-danger" id="catdel-confirm-btn" onclick="confirmDeleteCategory()"><i class="fas fa-trash"></i> ลบประเภทนี้</button>
     </div>
   </div>
 </div>
@@ -3440,6 +3482,78 @@ async function confirmCreateCategory(){
   } finally { showLoading(false); }
 }
 
+// ─── CATREN/CATDEL: แก้ไขชื่อ / ลบประเภทพัสดุ ──────────────────────────────
+function openRenameCategory(){
+  requirePin('แก้ไขชื่อประเภทพัสดุ', _openRenameCategory);
+}
+function _openRenameCategory(){
+  if(!S.currentCat) return;
+  document.getElementById('catren-name-input').value = S.currentCat.name;
+  document.getElementById('catren-overlay').classList.add('show');
+  setTimeout(()=>document.getElementById('catren-name-input').focus(), 100);
+}
+function closeRenameCategory(){ document.getElementById('catren-overlay').classList.remove('show'); }
+
+async function confirmRenameCategory(){
+  const cat = S.currentCat; if(!cat) return;
+  const name = document.getElementById('catren-name-input').value.trim();
+  if(!name){ toast('กรุณากรอกชื่อประเภทพัสดุ','error'); document.getElementById('catren-name-input').focus(); return; }
+  if(name === cat.name){ closeRenameCategory(); return; }
+  showLoading(true);
+  try {
+    const { data, error } = await sb.rpc('rpc_update_category_name', { p_id: cat.id, p_name: name, p_pin: PIN_CORRECT });
+    if(error) throw error;
+    cat.name = data.name;
+    document.getElementById('page-title').textContent = cat.name;
+    document.getElementById('page-subtitle').textContent = 'รายการพัสดุ: ' + cat.name;
+    document.getElementById('table-title').textContent = cat.name;
+    buildSidebarNav();
+    if(S.currentNavIdx !== undefined) setActiveNav('nav-sheet-' + S.currentNavIdx);
+    toast('แก้ไขชื่อสำเร็จ','success');
+    closeRenameCategory();
+  } catch(e){
+    if(e.message && e.message.includes('duplicate')) toast('ชื่อประเภทนี้มีอยู่แล้ว','error');
+    else toast('แก้ไขไม่สำเร็จ: '+e.message,'error');
+  } finally { showLoading(false); }
+}
+
+function openDeleteCategory(){
+  requirePin('ลบประเภทพัสดุ', _openDeleteCategory);
+}
+function _openDeleteCategory(){
+  const cat = S.currentCat; if(!cat) return;
+  const items = S.allItems[cat.id] || [];
+  const btn = document.getElementById('catdel-confirm-btn');
+  if(items.length > 0){
+    document.getElementById('catdel-info').innerHTML = `ประเภท <strong>${escHtml(cat.name)}</strong> ยังมีรายการพัสดุอยู่ <strong>${items.length}</strong> รายการ<br>ต้องลบรายการทั้งหมดในประเภทนี้ก่อน ถึงจะลบประเภทได้`;
+    btn.disabled = true; btn.style.opacity = '.5';
+  } else {
+    document.getElementById('catdel-info').innerHTML = `ต้องการลบประเภท <strong>${escHtml(cat.name)}</strong> ใช่หรือไม่? ไม่สามารถย้อนกลับได้`;
+    btn.disabled = false; btn.style.opacity = '1';
+  }
+  document.getElementById('catdel-overlay').classList.add('show');
+}
+function closeDeleteCategoryModal(){ document.getElementById('catdel-overlay').classList.remove('show'); }
+
+async function confirmDeleteCategory(){
+  const cat = S.currentCat; if(!cat) return;
+  if((S.allItems[cat.id]||[]).length > 0) return; // กันพลาด — ต้องไม่มีรายการเหลืออยู่
+  showLoading(true);
+  try {
+    const { error } = await sb.rpc('rpc_delete_category', { p_id: cat.id, p_pin: PIN_CORRECT });
+    if(error) throw error;
+    delete S.allItems[cat.id];
+    S.categories = S.categories.filter(c => c.id !== cat.id);
+    buildSidebarNav();
+    S.dashStats = null; S.dashExtra = null;
+    toast('ลบประเภทสำเร็จ','success');
+    closeDeleteCategoryModal();
+    await showDashboard();
+  } catch(e){ toast('ลบไม่สำเร็จ: '+e.message,'error'); }
+  finally { showLoading(false); }
+}
+// ────────────────────────────────────────────────────────────────────────────
+
 function exportData(type){
   const cat = S.currentCat; if(!cat) return;
   const headers = cat.headers || [];
@@ -3814,7 +3928,7 @@ function clearSearch(){ document.getElementById('search-input').value=''; docume
 
 // ─── BKP: สำรองข้อมูลทั้งหมดเป็นไฟล์เดียว (ใช้นำเข้าในโปรแกรม EXE) ───
 // อ่านอย่างเดียว ไม่เขียนอะไรกลับฐานข้อมูล · ไม่รวม app_secrets (เก็บ PIN) / keepalive_log / ตารางสำรองเก่า
-const APP_VERSION = '2026.11.07-2';
+const APP_VERSION = '2026.12.18-1';
 const BKP = { running:false, steps:[], key:'sup_last_backup', warnDays:30, page:1000,
   tables:['categories','items','asset_tracking','asset_tracking_file','asset_tracking_log'] };
 
@@ -3940,13 +4054,14 @@ try { bkpHint(); } catch(_){}
 // เทียบ 3 ฝั่ง: ต้นแบบ (ไฟล์ที่นำเข้า EXE) / ใน EXE ตอนนี้ / ออนไลน์ตอนนี้ — ถ้าแก้ทั้งสองฝั่งจะเป็น "ชนกัน" และข้ามไว้จนกว่าจะติ๊กเลือก
 const IMPX = { file:null, online:null, ops:[], running:false, done:new Set(), map:{ cat:{}, item:{}, trk:{} }, newItem:new Set(), newTrk:new Set(), newCat:new Set(), fails:[] };
 const IMPX_ITEM = ['data','status','department'];
+const IMPX_CAT = ['name'];
 const IMPX_TRK = ['line','item_id','category_id','item_name','spec','asset_reg_no','sn','inh_no','nvh_no','acquisition_method','received_date','dto_date','reg_report_date','reg_approve_date','reg_record_date','repair_request_date','dispose_request_date','fact_report_date','carcass_return_date','dispose_approve_date','dispose_record_date','step_text','step_doc','note'];
 const IMPX_KINDS = [
-  ['cat-create','เพิ่มประเภท'], ['item-create','เพิ่มรายการพัสดุ'], ['item-update','แก้รายการพัสดุ'], ['item-delete','ลบรายการพัสดุ'],
+  ['cat-create','เพิ่มประเภท'], ['cat-update','แก้ชื่อประเภท'], ['cat-delete','ลบประเภท'], ['item-create','เพิ่มรายการพัสดุ'], ['item-update','แก้รายการพัสดุ'], ['item-delete','ลบรายการพัสดุ'],
   ['trk-create','เพิ่มเรื่องติดตาม'], ['trk-update','แก้เรื่องติดตาม'], ['trk-delete','ลบเรื่องติดตาม'], ['file-add','เพิ่มไฟล์แนบ'], ['file-del','ลบไฟล์แนบ']
 ];
-// ลำดับการเขียน: ประเภท → รายการ → เรื่อง → ไฟล์ (ลบไฟล์ก่อนลบเรื่อง, เพิ่มไฟล์หลังสร้างเรื่อง)
-const IMPX_ORDER = ['cat-create','item-create','item-update','trk-create','trk-update','file-del','trk-delete','item-delete','file-add'];
+// ลำดับการเขียน: ประเภท(สร้าง/แก้ชื่อ) → รายการ → เรื่อง → ไฟล์ (ลบไฟล์ก่อนลบเรื่อง, เพิ่มไฟล์หลังสร้างเรื่อง) → ลบประเภทท้ายสุด (ต้องรอให้รายการในประเภทนั้นถูกลบออกไปก่อน ไม่งั้น rpc_delete_category จะปฏิเสธ)
+const IMPX_ORDER = ['cat-create','cat-update','item-create','item-update','trk-create','trk-update','file-del','trk-delete','item-delete','cat-delete','file-add'];
 
 function impxCanon(v){
   if(Array.isArray(v)) return '[' + v.map(impxCanon).join(',') + ']';
@@ -3998,6 +4113,11 @@ function impxBuildPlan(f, on){
     if(hit){ IMPX.map.cat[id] = hit.id; add({ kind:'cat-create', exeId:id, row:c, status:'same', label:'ประเภท “' + c.name + '”' }); }
     else add({ kind:'cat-create', exeId:id, row:c, status:'ok', label:'ประเภท “' + c.name + '”' });
   });
+  C('categories').updated.forEach(u => { const m = mine.categories.get(u.id), [st, note, blocked] = base3(IMPX_CAT, th.categories.get(u.id), m, u.base, u.id);
+    add({ kind:'cat-update', exeId:u.id, row:m, status:st, note, blocked, label:'ประเภท “' + m.name + '”' }); });
+  C('categories').deleted.forEach(u => { const t = th.categories.get(u.id); let st = 'ok', note = '';
+    if(!t) st = 'same'; else if(!impxSame(IMPX_CAT, t, u.base)){ st = 'conflict'; note = 'ที่ออนไลน์ถูกแก้หลังจากสำรอง'; }
+    add({ kind:'cat-delete', exeId:u.id, row:u.base, status:st, note, blocked:false, label:'ประเภท “' + u.base.name + '”' }); });
   const mapCat = id => IMPX.map.cat[id] !== undefined ? IMPX.map.cat[id] : id;
   C('items').created.forEach(id => {
     const r = mine.items.get(id), cid = mapCat(r.category_id);
@@ -4093,6 +4213,8 @@ async function impxExec(o){
   const r = o.row;
   switch(o.kind){
     case 'cat-create': { const d = await rpc('rpc_create_category', { p_name:r.name, p_headers:r.headers, p_display_order:r.display_order || 0 }); IMPX.map.cat[o.exeId] = d.id; break; }
+    case 'cat-update': await rpc('rpc_update_category_name', { p_id:o.exeId, p_name:r.name }); break;
+    case 'cat-delete': await rpc('rpc_delete_category', { p_id:o.exeId }); break;
     case 'item-create': { const d = await rpc('rpc_upsert_item', { p_id:null, p_category_id:impxCat(r.category_id), p_data:r.data, p_status:r.status, p_department:r.department, p_row_index:r.row_index || 0 }); IMPX.map.item[o.exeId] = d.id; break; }
     case 'item-update': await rpc('rpc_upsert_item', { p_id:r.id, p_category_id:r.category_id, p_data:r.data, p_status:r.status, p_department:r.department, p_row_index:r.row_index || 0 }); break;
     case 'item-delete': await rpc('rpc_delete_item', { p_id:o.exeId }); break;
