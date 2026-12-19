@@ -543,7 +543,10 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
       </div>
     </div>
     <div class="sidebar-section">
-      <div class="sidebar-section-label">รายการพัสดุ</div>
+      <div class="sidebar-section-label" style="display:flex;align-items:center;justify-content:space-between;padding-right:10px">
+        <span>รายการพัสดุ</span>
+        <button id="reorder-toggle-btn" onclick="toggleReorderCats()" title="จัดลำดับประเภทพัสดุ" style="background:none;border:none;color:rgba(255,255,255,.45);cursor:pointer;font-size:12px;padding:3px 5px;border-radius:5px;line-height:1"><i class="fas fa-sort"></i></button>
+      </div>
       <div id="sheet-nav-list"></div>
     </div>
     <div class="sidebar-footer">
@@ -953,6 +956,25 @@ tr:has(.bk-chk:checked) td{background:var(--primary-light)}
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal()">ยกเลิก</button>
       <button class="btn btn-primary" onclick="saveRow()"><i class="fas fa-save"></i> บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<!-- VIEWROW: ดูรายละเอียดรายการแบบเต็ม (คลิกที่แถวในตาราง) ไม่ต้องใส่ PIN เพราะแค่ดูอย่างเดียว -->
+<div class="modal-overlay" id="view-overlay">
+  <div class="modal" style="max-width:580px">
+    <div class="modal-header">
+      <h2 id="view-title"><i class="fas fa-eye" style="color:var(--primary)"></i> รายละเอียดรายการ</h2>
+      <button class="modal-close" onclick="closeViewModal()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body"><div id="view-body"></div></div>
+    <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-outline btn-sm" onclick="viewThenEdit()"><i class="fas fa-edit"></i> แก้ไข</button>
+        <button class="btn btn-ghost btn-sm" onclick="viewThenTrk()"><i class="fas fa-route"></i> ติดตามทะเบียน/จำหน่าย</button>
+        <button class="btn btn-danger btn-sm" onclick="viewThenDel()"><i class="fas fa-trash"></i> ลบ</button>
+      </div>
+      <button class="btn btn-ghost" onclick="closeViewModal()">ปิด</button>
     </div>
   </div>
 </div>
@@ -1750,12 +1772,51 @@ async function init(){
 }
 
 function buildSidebarNav(){
+  if(S.reorderCats){
+    document.getElementById('sheet-nav-list').innerHTML = S.categories.map((cat,i)=>`
+      <div class="nav-item" style="cursor:default">
+        <span class="nav-icon"><i class="fas fa-table"></i></span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(cat.name)}">${escHtml(cat.name)}</span>
+        <button onclick="event.stopPropagation();moveCategory(${cat.id},'up')" title="เลื่อนขึ้น" ${i===0?'disabled style="opacity:.25"':''} style="background:rgba(255,255,255,.1);border:none;color:#fff;width:28px;height:28px;border-radius:6px;cursor:pointer;flex-shrink:0;margin-left:4px"><i class="fas fa-chevron-up"></i></button>
+        <button onclick="event.stopPropagation();moveCategory(${cat.id},'down')" title="เลื่อนลง" ${i===S.categories.length-1?'disabled style="opacity:.25"':''} style="background:rgba(255,255,255,.1);border:none;color:#fff;width:28px;height:28px;border-radius:6px;cursor:pointer;flex-shrink:0;margin-left:4px"><i class="fas fa-chevron-down"></i></button>
+      </div>`).join('');
+    return;
+  }
   document.getElementById('sheet-nav-list').innerHTML = S.categories.map((cat,i)=>`
     <div class="nav-item" id="nav-sheet-${i}" onclick="showCategory(${cat.id},${i})">
       <span class="nav-icon"><i class="fas fa-table"></i></span>
       <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(cat.name)}">${escHtml(cat.name)}</span>
     </div>`).join('');
 }
+
+// ─── CATORD: จัดลำดับการแสดงผลประเภทพัสดุ (ปุ่มเลื่อนขึ้น/ลง — ใช้ได้ดีทั้งเมาส์และจอสัมผัส) ───
+function toggleReorderCats(){
+  if(S.reorderCats){ exitReorderCats(); return; }
+  requirePin('จัดลำดับประเภทพัสดุ', enterReorderCats);
+}
+function enterReorderCats(){
+  S.reorderCats = true;
+  document.getElementById('reorder-toggle-btn').innerHTML = '<i class="fas fa-check"></i> เสร็จแล้ว';
+  document.getElementById('reorder-toggle-btn').style.color = '#fff';
+  buildSidebarNav();
+}
+function exitReorderCats(){
+  S.reorderCats = false;
+  document.getElementById('reorder-toggle-btn').innerHTML = '<i class="fas fa-sort"></i>';
+  document.getElementById('reorder-toggle-btn').style.color = 'rgba(255,255,255,.45)';
+  buildSidebarNav();
+}
+async function moveCategory(id, direction){
+  try {
+    const { data, error } = await sb.rpc('rpc_move_category', { p_id: id, p_direction: direction, p_pin: PIN_CORRECT });
+    if(error) throw error;
+    if(data && data.moved === false) return; // อยู่สุดขอบแล้ว ไม่ต้องแจ้งเตือน
+    const { data: newList } = await sb.from('categories').select('*').order('display_order').order('name');
+    S.categories = newList || S.categories;
+    buildSidebarNav();
+  } catch(e){ toast('จัดลำดับไม่สำเร็จ: '+e.message,'error'); }
+}
+// ────────────────────────────────────────────────────────────────────────────
 function setActiveNav(id){ document.querySelectorAll('.nav-item').forEach(el=>el.classList.remove('active')); const el=document.getElementById(id); if(el)el.classList.add('active'); }
 
 async function showDashboard(){
@@ -2897,7 +2958,7 @@ function renderTableBody(headers, rawQ){
   </tr>`;
 
   document.getElementById('table-body').innerHTML = pageRows.length ? pageRows.map((it,ri)=>{
-    return `<tr>${bkRowCell(it.id) /* BK */}
+    return `<tr onclick="rowClick(event,${it.id})" style="cursor:pointer">${bkRowCell(it.id) /* BK */}
       <td style="color:var(--text-muted);font-size:11px;font-weight:600;background:var(--thead-bg)">${start+ri+1}</td>
       ${headers.map((h,ci)=>{
         const val = (it.data && it.data[h] !== undefined && it.data[h] !== null) ? String(it.data[h]) : '';
@@ -3078,6 +3139,49 @@ function keyDD(e,idx){
   else if(e.key==='Enter'){ e.preventDefault(); if(cur)selectDD(idx,cur.dataset.val); else closeAllDD(); }
   else if(e.key==='Escape') closeAllDD();
 }
+
+// ─── VIEWROW: ดูรายละเอียดรายการ (คลิกแถว) ─────────────────────────────────
+function rowClick(e, itemId){
+  if(e.target.closest('input,button,.td-actions,a')) return; // ไม่เปิดถ้าคลิกเช็กบ็อกซ์/ปุ่ม/ลิงก์ในแถว
+  openViewModal(itemId);
+}
+
+function openViewModal(itemId){
+  const cat = S.currentCat || S.categories.find(c => (S.allItems[c.id]||[]).some(it => it.id === itemId));
+  if(!cat) return;
+  const item = (S.allItems[cat.id]||[]).find(it => it.id === itemId);
+  if(!item) return;
+  S.viewItemId = itemId;
+  const headers = cat.headers || [];
+  const sk = headers.findIndex(isStatusCol);
+  const { remainIdx, lifespanIdx, dateIdx } = getLifeCalcIndices(headers);
+  document.getElementById('view-title').innerHTML = `<i class="fas fa-eye" style="color:var(--primary)"></i> รายละเอียดรายการ <span style="font-size:12px;color:var(--text-muted);font-weight:400">— ${escHtml(cat.name)}</span>`;
+  document.getElementById('view-body').innerHTML = headers.map((h,ci)=>{
+    const raw = (item.data && item.data[h] !== undefined && item.data[h] !== null) ? String(item.data[h]) : '';
+    let valHtml;
+    if(ci === sk){
+      const nv = normalizeStatus(raw);
+      valHtml = nv ? `<span class="status-badge ${getStCls(nv)}">${escHtml(nv)}</span>` : '<span style="color:var(--text-muted)">—</span>';
+    } else if(ci === remainIdx && lifespanIdx >= 0 && dateIdx >= 0){
+      const dateVal2 = String(item.data?.[headers[dateIdx]] ?? '').trim();
+      const lifespanVal2 = String(item.data?.[headers[lifespanIdx]] ?? '').trim();
+      const res = (dateVal2 && lifespanVal2) ? calcRemainingLife(dateVal2, lifespanVal2) : null;
+      valHtml = res ? `<i class="fas fa-magic" style="font-size:9px;margin-right:4px;opacity:.5"></i>${escHtml(res.text)}` : (raw ? escHtml(raw) : '<span style="color:var(--text-muted)">—</span>');
+    } else {
+      valHtml = raw ? escHtml(raw) : '<span style="color:var(--text-muted)">—</span>';
+    }
+    return `<div style="display:flex;gap:14px;padding:9px 0;border-bottom:1px solid var(--border);align-items:flex-start">
+      <div style="min-width:160px;flex-shrink:0;font-size:12px;color:var(--text-muted);font-weight:600;padding-top:1px">${escHtml(h)}</div>
+      <div style="flex:1;font-size:13.5px;word-break:break-word">${valHtml}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('view-overlay').classList.add('show');
+}
+function closeViewModal(){ document.getElementById('view-overlay').classList.remove('show'); }
+function viewThenEdit(){ const id = S.viewItemId; closeViewModal(); openEditModal(id); }
+function viewThenDel(){ const id = S.viewItemId; closeViewModal(); openDelModal(id); }
+function viewThenTrk(){ const id = S.viewItemId; closeViewModal(); trkOpenPick(id); }
+// ────────────────────────────────────────────────────────────────────────────
 
 function _openEditModal(itemId){
   const cat = S.currentCat || S.categories.find(c => (S.allItems[c.id]||[]).some(it => it.id === itemId));
@@ -3928,7 +4032,7 @@ function clearSearch(){ document.getElementById('search-input').value=''; docume
 
 // ─── BKP: สำรองข้อมูลทั้งหมดเป็นไฟล์เดียว (ใช้นำเข้าในโปรแกรม EXE) ───
 // อ่านอย่างเดียว ไม่เขียนอะไรกลับฐานข้อมูล · ไม่รวม app_secrets (เก็บ PIN) / keepalive_log / ตารางสำรองเก่า
-const APP_VERSION = '2026.12.18-1';
+const APP_VERSION = '2026.12.19-2';
 const BKP = { running:false, steps:[], key:'sup_last_backup', warnDays:30, page:1000,
   tables:['categories','items','asset_tracking','asset_tracking_file','asset_tracking_log'] };
 
